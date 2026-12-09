@@ -49,6 +49,7 @@ function applyRuntimeLabels() {
   $('#mode-title').textContent = 'Extension mode';
   $('#mode-detail').textContent = 'Runs in your browser';
   $('#connect-copy').textContent = 'Enter your Conga Platform URL and a current bearer token. The extension validates both directly with Conga Platform from this browser tab. Nothing passes through another server, and no session, cookie, file, cache entry, or extension storage is created.';
+  $('#credential-disclaimer').lastChild.textContent = ' this tool has no client ID, client secret, API key or password of its own, and stores none. Your bearer token is the only credential. It is sent from this browser tab directly to the Conga Platform URL you enter, and nowhere else.';
   $('#trust-copy').textContent = 'ⓘ Transient memory is required to execute requests, but nothing is persisted at rest. Closing or reloading this tab clears the connection.';
 }
 function showError(error) { $('#error span').textContent = error.message ?? String(error); $('#error').classList.remove('hidden'); }

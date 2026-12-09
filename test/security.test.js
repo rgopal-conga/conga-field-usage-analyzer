@@ -132,6 +132,15 @@ test('ZIP reader enforces archive, entry-count and total-size limits and rejects
   await assert.rejects(readZipTextEntries(badEntry), /Corrupt ZIP/);
 });
 
+test('connect dialog shows the credentials disclaimer in both modes', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(html, /id="credential-disclaimer"[^>]*>.*no client ID, client secret, API key or password/);
+  assert.doesNotMatch(html, /Server-side credentials/);
+  assert.match(app, /credential-disclaimer.*directly to the Conga Platform URL/);
+});
+
 test('reference links must be HTTPS (plain http only for the connected tenant origin)', () => {
   assert.equal(buildReferenceUrl('{platformUrl}/w/{id}', { platformUrl: 'https://rls.congacloud.com', id: '1' }), 'https://rls.congacloud.com/w/1');
   assert.equal(buildReferenceUrl('http://admin.example/w/{id}', { platformUrl: 'https://rls.congacloud.com', id: '1' }), null);

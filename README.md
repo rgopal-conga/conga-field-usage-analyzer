@@ -159,6 +159,10 @@ No bearer token, tenant metadata, scan definition, or scan result is persistentl
 
 Transient request memory necessarily exists while executing a request; the backend keeps no reference after responding.
 
+## Credentials disclaimer
+
+The tool has **no client ID, client secret, API key, password or other credential of its own**, and none is configured in `.env`. The only credential is the bearer token the user pastes in the connect dialog. It is sent only to the approved Conga Platform URL the user enters (through the local server in standalone mode; directly from the browser tab in the extension), held in page memory only, and cleared on disconnect or reload. The connect dialog shows this disclaimer in both modes.
+
 ## Security hardening
 
 - **Local only:** the standalone server binds to `127.0.0.1` (override with `HOST`).
