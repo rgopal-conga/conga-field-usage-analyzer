@@ -89,6 +89,10 @@ Formula relationships derived from `ExpressionDependency` and dependency metadat
 
 Custom code matches are labelled Exact when a string literal contains `Object.Field`, or equals the field name in a file that names the object or a class wired to a Service Hook on the object. Matches that depend on project-level context, or that sit in a longer string or a property access, are Probable; field-name literals with no object context are Possible. The collector never compiles or executes code.
 
+## Request boundary
+
+The standalone server binds to `127.0.0.1` by default and rejects `/api/` requests with a non-loopback Host, a foreign Origin, a cross-site `Sec-Fetch-Site` or a non-JSON POST body. Outbound Conga calls have a 60 s timeout (120 s for project downloads), refuse redirects and cap response size at 50 MB; the ZIP reader caps entries (5,000), per-file size (5 MB) and total extracted size (50 MB). Unexpected errors are logged server-side and returned as a generic message. The Chrome extension has no HTTP listener; the same client limits apply in it.
+
 ## Storage boundary
 
 The application does not persist bearer tokens, tenant metadata, queries, selected identities, scan definitions, or scan results. Browser state and backend request objects are transient memory only. Reverse proxies and APM products must also be configured not to log request bodies.

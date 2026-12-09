@@ -28,7 +28,10 @@ export function buildReferenceUrl(template, values) {
   if (missing) return null;
   let url;
   try { url = new URL(filled); } catch { return null; }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  // HTTPS only. Plain http is accepted only for the connected tenant's own origin, which can be http
+  // only in the test-only insecure mode of normalizePlatformUrl.
+  const sameTenantOrigin = typeof values.platformUrl === 'string' && url.origin === values.platformUrl;
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && sameTenantOrigin)) return null;
   if (url.username || url.password) return null;
   return url.toString();
 }

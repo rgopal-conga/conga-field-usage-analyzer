@@ -6,7 +6,10 @@
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
-const MAX_ENTRY_BYTES = 5 * 1024 * 1024;
+const MAX_ENTRY_BYTES = 5 * 1024 * 1024;     // one file, uncompressed
+export const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024; // the downloaded ZIP
+export const MAX_TOTAL_BYTES = 50 * 1024 * 1024;   // all extracted files together
+export const MAX_ENTRIES = 5000;                    // files in the archive
 
 function toBytes(input) {
   if (input instanceof Uint8Array) return input; // includes Node Buffers
@@ -43,17 +46,23 @@ async function inflateRaw(data) {
 }
 
 // Returns [{ path, text }] for every file entry that decodes as UTF-8 text.
-export async function readZipTextEntries(input, accept = () => true) {
+// limits (tests only): { maxArchiveBytes, maxTotalBytes, maxEntries }.
+export async function readZipTextEntries(input, accept = () => true, { maxArchiveBytes = MAX_ARCHIVE_BYTES, maxTotalBytes = MAX_TOTAL_BYTES, maxEntries = MAX_ENTRIES } = {}) {
   const bytes = toBytes(input);
+  if (bytes.byteLength > maxArchiveBytes) throw new Error('ZIP archive too large');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const utf8 = new TextDecoder('utf-8');
   const eocd = view.byteLength >= 22 ? findEndOfCentralDirectory(view) : -1;
   if (eocd < 0) throw new Error('Not a ZIP archive');
   const count = view.getUint16(eocd + 10, true);
+  if (count > maxEntries) throw new Error('ZIP archive has too many entries');
   let offset = view.getUint32(eocd + 16, true);
   const entries = [];
+  let totalBytes = 0;
+  // Every header read is bounds-checked so a malformed archive fails with a clear error, not a RangeError.
+  const fits = (start, length) => start >= 0 && length >= 0 && start + length <= bytes.byteLength;
   for (let index = 0; index < count; index += 1) {
-    if (view.getUint32(offset, true) !== CENTRAL_SIGNATURE) throw new Error('Corrupt ZIP central directory');
+    if (!fits(offset, 46) || view.getUint32(offset, true) !== CENTRAL_SIGNATURE) throw new Error('Corrupt ZIP central directory');
     const method = view.getUint16(offset + 10, true);
     const compressedSize = view.getUint32(offset + 20, true);
     const size = view.getUint32(offset + 24, true);
@@ -64,13 +73,17 @@ export async function readZipTextEntries(input, accept = () => true) {
     const path = utf8.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)).replace(/\\/g, '/');
     offset += 46 + nameLength + extraLength + commentLength;
     if (path.endsWith('/') || size > MAX_ENTRY_BYTES || !accept(path)) continue;
-    if (view.getUint32(localOffset, true) !== LOCAL_SIGNATURE) continue;
+    if (!fits(localOffset, 30) || view.getUint32(localOffset, true) !== LOCAL_SIGNATURE) continue;
     const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+    if (!fits(dataStart, compressedSize)) throw new Error('Corrupt ZIP entry');
     const raw = bytes.subarray(dataStart, dataStart + compressedSize);
     let data;
     if (method === 0) data = raw;
     else if (method === 8) data = await inflateRaw(raw);
     else continue;
+    if (data.byteLength > MAX_ENTRY_BYTES) continue;
+    totalBytes += data.byteLength;
+    if (totalBytes > maxTotalBytes) throw new Error('ZIP archive contents too large');
     if (data.includes(0)) continue; // binary
     entries.push({ path, text: utf8.decode(data).replace(/^\uFEFF/, '') });
   }

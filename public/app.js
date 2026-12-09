@@ -281,6 +281,7 @@ function renderCustomCode(items) {
     apply();
   });
 }
+// Links are built and checked by the API (HTTPS, or the connected tenant's own origin); this only re-checks the scheme.
 function safeHref(value) { try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null; } catch { return null; } }
 function referenceTitle(text, viewUrl) { const href = viewUrl && safeHref(viewUrl); return href ? `<a class="reference-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="Open in Conga Platform">${escapeHtml(text)} <span aria-hidden="true">↗</span></a>` : escapeHtml(text); }
 function disconnect() {

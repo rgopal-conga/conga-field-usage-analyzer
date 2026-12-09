@@ -12,8 +12,7 @@ function pick(object, ...names) {
   return undefined;
 }
 
-async function parseResponse(response) {
-  const text = await response.text();
+function parseText(text) {
   if (!text) return {};
   try { return JSON.parse(text); }
   catch { throw new CongaApiError('Conga Platform returned a non-JSON response', 502); }
@@ -49,12 +48,56 @@ export function normalizeBearerToken(value) {
   return token;
 }
 
+// Per-call limits. A call that exceeds its timeout fails like any other call (the scanner records it as
+// skipped/partial and the rest of the scan continues). Responses are read fully into memory, so they are capped.
+export const REQUEST_TIMEOUT_MS = 60_000;
+export const DOWNLOAD_TIMEOUT_MS = 120_000;
+export const MAX_RESPONSE_BYTES = 50 * 1024 * 1024;
+export const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
+
+function timeoutError(error, timeoutMs) {
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+    return new CongaApiError(`Conga Platform did not respond within ${Math.round(timeoutMs / 1000)} seconds`, 504);
+  }
+  return error;
+}
+
+// Reads a response body with a byte cap (checked against Content-Length first, then while streaming).
+async function readLimitedBytes(response, maxBytes, label) {
+  const tooLarge = () => new CongaApiError(`Conga Platform ${label} exceeded the ${Math.round(maxBytes / 1024 / 1024)} MB limit`, 502);
+  const declared = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) { try { await response.body?.cancel(); } catch { /* ignore */ } throw tooLarge(); }
+  if (!response.body?.getReader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw tooLarge();
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) { try { await reader.cancel(); } catch { /* ignore */ } throw tooLarge(); }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let position = 0;
+  for (const chunk of chunks) { out.set(chunk, position); position += chunk.byteLength; }
+  return out;
+}
+
 export class CongaClient {
-  constructor({ platformUrl, accessToken, userId }, fetchImpl = fetch) {
+  constructor({ platformUrl, accessToken, userId, timeoutMs = REQUEST_TIMEOUT_MS, downloadTimeoutMs = DOWNLOAD_TIMEOUT_MS, maxResponseBytes = MAX_RESPONSE_BYTES, maxDownloadBytes = MAX_DOWNLOAD_BYTES }, fetchImpl = fetch) {
     this.platformUrl = platformUrl;
     this.accessToken = accessToken;
     this.userId = userId;
     this.fetchImpl = fetchImpl;
+    this.timeoutMs = timeoutMs;
+    this.downloadTimeoutMs = downloadTimeoutMs;
+    this.maxResponseBytes = maxResponseBytes;
+    this.maxDownloadBytes = maxDownloadBytes;
   }
 
   async request(path, query = {}, { method = 'GET', body } = {}) {
@@ -64,8 +107,12 @@ export class CongaClient {
     if (this.userId) headers['user-id'] = this.userId;
     const init = { method, headers, redirect: 'error', cache: 'no-store' };
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
-    const response = await this.fetchImpl(url, init);
-    const payload = await parseResponse(response);
+    init.signal = AbortSignal.timeout(this.timeoutMs);
+    let response; let payload;
+    try {
+      response = await this.fetchImpl(url, init);
+      payload = parseText(new TextDecoder().decode(await readLimitedBytes(response, this.maxResponseBytes, 'response')));
+    } catch (error) { throw timeoutError(error, this.timeoutMs); }
     if (!response.ok) {
       const status = response.status === 401 || response.status === 403 ? response.status : 502;
       throw new CongaApiError(upstreamMessage(payload, `Conga Platform request failed (${response.status})`), status);
@@ -339,8 +386,11 @@ export class CongaClient {
     const headers = { Accept: 'application/octet-stream, application/zip, application/json' };
     headers.Authorization = ['Bearer', this.accessToken].join(' ');
     if (this.userId) headers['user-id'] = this.userId;
-    const response = await this.fetchImpl(url, { method: 'GET', headers, redirect: 'error', cache: 'no-store' });
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    let response; let bytes;
+    try {
+      response = await this.fetchImpl(url, { method: 'GET', headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(this.downloadTimeoutMs) });
+      bytes = await readLimitedBytes(response, this.maxDownloadBytes, 'download');
+    } catch (error) { throw timeoutError(error, this.downloadTimeoutMs); }
     if (!response.ok) {
       let payload = {};
       try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { /* not JSON */ }

@@ -60,9 +60,10 @@ export function createApi({ fetchImpl, platformUrlOptions = {}, linkTemplates, e
       const input = body && typeof body === 'object' ? body : {};
       return { status: 200, body: await route(input) };
     } catch (error) {
-      if (!(error instanceof CongaApiError)) console.error(error?.name, error?.message);
-      const status = error instanceof CongaApiError ? error.status : 500;
-      return { status, body: { error: error instanceof Error ? error.message : 'Unexpected error' } };
+      if (error instanceof CongaApiError) return { status: error.status, body: { error: error.message } };
+      // Unexpected errors may carry internal details: log them, return a generic message.
+      console.error(error?.name, error?.message);
+      return { status: 500, body: { error: 'Unexpected error. Try again; if it persists, check the server console.' } };
     }
   }
 

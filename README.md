@@ -17,6 +17,8 @@ npm start
 
 Open `http://localhost:4100`, enter an approved Conga Platform API URL, and paste a current bearer token.
 
+The server listens on `127.0.0.1` only, so other machines cannot reach it. `HOST=0.0.0.0` exposes it to the network; the bearer token then crosses the network over plain HTTP, so do that only behind a TLS reverse proxy.
+
 ## Run as a Chrome extension
 
 ```bash
@@ -156,6 +158,16 @@ No bearer token, tenant metadata, scan definition, or scan result is persistentl
 - Responses and browser fetches use `Cache-Control: no-store` / `cache: no-store`.
 
 Transient request memory necessarily exists while executing a request; the backend keeps no reference after responding.
+
+## Security hardening
+
+- **Local only:** the standalone server binds to `127.0.0.1` (override with `HOST`).
+- **Cross-site protection:** `/api/` requests must use a `localhost`/`127.0.0.1`/`[::1]` Host (when bound to loopback), have no foreign `Origin` or cross-site `Sec-Fetch-Site`, and POST `Content-Type: application/json`. This blocks other websites and DNS rebinding from driving the local server.
+- **Timeouts:** each Conga call times out after 60 s (custom code downloads after 120 s). A timed-out call is reported like any other failed item; the rest of the scan continues.
+- **Size limits:** Conga JSON responses and custom code downloads are capped at 50 MB. ZIP archives are limited to 5,000 entries, 5 MB per file and 50 MB extracted in total, and every header offset is bounds-checked.
+- **Errors:** only the app's own validation/Conga messages are returned to the browser; unexpected internal errors return a generic message and are logged on the server console.
+- **Links:** reference links must be HTTPS (plain http only for the connected tenant's own origin, which is possible only in test mode).
+- **Static files:** only files inside `public/` are served.
 
 ## Platform URL policy
 
